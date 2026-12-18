@@ -1,7 +1,7 @@
 name: Build bolt.diy
 
 on:
-  workflow_dispatch: # لتشغيله يدوياً متى أردت بضغطة زر
+  workflow_dispatch: # للتشغيل اليدوي متى أردت
   push:
     branches: [ main ]
 
@@ -23,14 +23,28 @@ jobs:
         with:
           version: 9
 
+      - name: Find package.json directory
+        id: find-dir
+        run: |
+          PKG_PATH=$(find . -name "package.json" -not -path "*/node_modules/*" | head -n 1)
+          if [ -z "$PKG_PATH" ]; then
+            echo "ERROR: No package.json found anywhere in the repository!"
+            exit 1
+          fi
+          DIR=$(dirname "$PKG_PATH")
+          echo "project_dir=$DIR" >> $GITHUB_OUTPUT
+          echo "Found package.json in: $DIR"
+
       - name: Install dependencies
+        working-directory: ${{ steps.find-dir.outputs.project_dir }}
         run: pnpm install --no-frozen-lockfile
 
       - name: Build project
+        working-directory: ${{ steps.find-dir.outputs.project_dir }}
         run: pnpm run build
 
       - name: Upload built files
         uses: actions/upload-artifact@v4
         with:
           name: bolt-diy-build
-          path: build/
+          path: ${{ steps.find-dir.outputs.project_dir }}/build/
