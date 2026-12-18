@@ -1,7 +1,7 @@
 name: Build bolt.diy
 
 on:
-  workflow_dispatch: # للتشغيل اليدوي متى أردت
+  workflow_dispatch:
   push:
     branches: [ main ]
 
@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Clone bolt.diy directly
+        run: git clone --depth 1 https://github.com/stackblitz-labs/bolt.diy.git .
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -23,28 +23,14 @@ jobs:
         with:
           version: 9
 
-      - name: Find package.json directory
-        id: find-dir
-        run: |
-          PKG_PATH=$(find . -name "package.json" -not -path "*/node_modules/*" | head -n 1)
-          if [ -z "$PKG_PATH" ]; then
-            echo "ERROR: No package.json found anywhere in the repository!"
-            exit 1
-          fi
-          DIR=$(dirname "$PKG_PATH")
-          echo "project_dir=$DIR" >> $GITHUB_OUTPUT
-          echo "Found package.json in: $DIR"
-
       - name: Install dependencies
-        working-directory: ${{ steps.find-dir.outputs.project_dir }}
         run: pnpm install --no-frozen-lockfile
 
       - name: Build project
-        working-directory: ${{ steps.find-dir.outputs.project_dir }}
         run: pnpm run build
 
       - name: Upload built files
         uses: actions/upload-artifact@v4
         with:
           name: bolt-diy-build
-          path: ${{ steps.find-dir.outputs.project_dir }}/build/
+          path: build/
