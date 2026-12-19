@@ -1,0 +1,23 @@
+plugins {
+    id "com.android.application"
+}
+
+def webAppUrl = providers.gradleProperty("webAppUrl").orElse("https://bolt.diy").get()
+
+android {
+    namespace "com.hagagva.boltdiy"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.hagagva.boltdiy"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        buildConfigField "String", "WEB_APP_URL", "\"${webAppUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+}

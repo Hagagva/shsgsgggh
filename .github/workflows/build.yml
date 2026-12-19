@@ -1,34 +1,95 @@
-name: Build bolt.diy
+name: Build and deploy bolt.diy
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    env:
+      BOLT_DIY_REF: 5b1f276f26c0f116c88833ecf9d36c54a7f1135d
     steps:
-      - name: Clone bolt.diy directly
-        run: git clone --depth 1 https://github.com/stackblitz-labs/bolt.diy.git .
+      - name: Check out this repository
+        uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Install pnpm
+      - name: Set up pnpm
         uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+
+      - name: Clone bolt.diy
+        run: |
+          git clone --no-checkout https://github.com/stackblitz-labs/bolt.diy.git bolt.diy
+          git -C bolt.diy fetch --depth 1 origin "$BOLT_DIY_REF"
+          git -C bolt.diy checkout --detach FETCH_HEAD
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        working-directory: bolt.diy
+        run: pnpm install --frozen-lockfile
 
-      - name: Build project
+      - name: Build web app
+        working-directory: bolt.diy
         run: pnpm run build
 
-      - name: Upload built files
+      - name: Deploy web app to Cloudflare Workers
+        id: deploy
+        working-directory: bolt.diy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          pnpm exec wrangler deploy 2>&1 | tee deploy.log
+          web_app_url="$(grep -Eo 'https://[^[:space:]]+workers\.dev' deploy.log | sed -n '1p')"
+          if [ -z "$web_app_url" ]; then
+            echo "Could not determine the deployed workers.dev URL. Ensure workers.dev is enabled for this Cloudflare account." >&2
+            exit 1
+          fi
+          echo "web_app_url=$web_app_url" >> "$GITHUB_OUTPUT"
+
+      - name: Upload web build
         uses: actions/upload-artifact@v4
         with:
-          name: bolt-diy-build
-          path: build/
+          name: bolt-diy-web-build
+          path: bolt.diy/build/
+          if-no-files-found: error
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Build Android APK
+        working-directory: android
+        env:
+          WEB_APP_URL: ${{ steps.deploy.outputs.web_app_url }}
+        run: gradle --no-daemon assembleDebug -PwebAppUrl="$WEB_APP_URL"
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bolt-diy-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
